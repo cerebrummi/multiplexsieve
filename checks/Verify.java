@@ -1,18 +1,17 @@
-// Run sh checks/run.sh from the repository root with JDK 21 and Python 3.10+.
-// not the full linked-list implementation. The small run tests both.
+// Run sh run.sh with JDK 21.
 import multiplex_sieve.MultiplexSieve;
 import multiplex_sieve.register.RegisterE;
 import multiplex_sieve.enums.Symbol;
 
 public final class Verify {
-    static final int PREFIX = 13000;
+    static final int PREFIX = 1500000;
     static final int LIMIT = 1500000;
 
-    static String[] linkedOutput() {
+    static String[] compactOutput() {
         MultiplexSieve sieve = new MultiplexSieve();
         sieve.initStep();
         int steps = PREFIX - 1;
-        sieve.steps(steps, steps, steps, steps, 13, 6, 5);
+        sieve.steps(steps, steps, steps, steps, 20, 7, 6);
         String[] output = sieve.getRegisterData().split("\n");
         if (output.length != PREFIX) throw new AssertionError(output.length);
         return output;
@@ -57,7 +56,7 @@ public final class Verify {
     }
 
     public static void main(String[] args) {
-        String[] linked = linkedOutput();
+        String[] compact = compactOutput();
         int[] p = new int[LIMIT+1], s = new int[LIMIT+1], c = new int[LIMIT+1];
         int[] extra = new int[LIMIT+1];
         boolean[] parity = new boolean[LIMIT+1];
@@ -73,8 +72,8 @@ public final class Verify {
             if (reg.punchP != ref.first || reg.punchP2 != ref.square ||
                 reg.punchP3 != ref.cube || reg.symbolSemiprime != ref.label)
                 throw new AssertionError("Indexed at " + n + " " + reg + " vs " + ref);
-            if (n <= PREFIX && !linked[n-1].equals(reg + " " + n))
-                throw new AssertionError("Linked at " + n + " " + linked[n-1] + " vs " + reg);
+            if (n <= PREFIX && !compact[n-1].equals(reg + " " + n))
+                throw new AssertionError("Compact at " + n + " " + compact[n-1] + " vs " + reg);
             if (ref.label == Symbol.P) primes++;
             if (ref.label == Symbol.S) semiprimes++;
             // Proposed extra progression for each p^k, k>=3.
@@ -92,7 +91,7 @@ public final class Verify {
             }
             markFuture(n,p,s,c);
         }
-        System.out.println("PASS original linked tapes and register, 2.." + PREFIX + ", freeze 13/6/5");
+        System.out.println("PASS compact tapes and register, 2.." + PREFIX + ", freeze 20/7/6");
         System.out.println("PASS indexed filters and original register vs trial division, 2.." + LIMIT);
         System.out.println("PASS supplementary higher-power counter and separate parity toggle");
         System.out.println("P = " + primes + ", S = " + semiprimes + ", C = " + (LIMIT-1-primes-semiprimes));

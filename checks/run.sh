@@ -7,8 +7,10 @@ trap 'rm -rf "$out"' EXIT
 dir=$(pwd)
 cd "$src"
 find src/main/java/multiplex_sieve -name '*.java' -print > "$out/sources"
-java -m jdk.compiler/com.sun.tools.javac.Main -d "$out" @"$out/sources" "$dir/Verify.java" "$dir/Boundary.java"
+java -m jdk.compiler/com.sun.tools.javac.Main -d "$out" @"$out/sources" "$dir/Verify.java" "$dir/Boundary.java" "$dir/BandTest.java" "$dir/ZoneTest.java"
 cd "$dir"
-java -Xmx256m -cp "$out" Verify
-java -Xmx1200m -cp "$out" Boundary
+java -ea -cp "$out" BandTest
+java -Xmx1g -cp "$out" Verify
+java -Xmx128m -cp "$out" Boundary
+java -Xmx128m -cp "$out" ZoneTest
 python3 profiles.py

@@ -1,229 +1,140 @@
 package multiplex_sieve.datastructure;
 
 import java.util.StringJoiner;
-
 import multiplex_sieve.entities.Cell;
 import multiplex_sieve.enums.Symbol;
 
-public class CellList
-{
-   private Cell stop = new Cell(Symbol.x, -9999);
-   private Cell last;
-   private int maxLength;
-   private int lengthWithDecrement;
+/** Ein Band als Ringpuffer. Die vier unteren Bits enthalten das Symbol. */
+public class CellList {
+    private static final Symbol[] SYMBOLS = Symbol.values();
+    private static final int MAX_PUNCH = 0x0fff_ffff;
+    private int[] tape;
+    private int head;
+    private int length;
+    private long firstNumber;
 
-   public CellList(Cell initalCell)
-   {
-      stop.next = initalCell;
-      last = initalCell;
-      initalCell.next = stop;
-      maxLength = 1;
-      lengthWithDecrement = 1;
-   }
+    public CellList(Cell initial) {
+        if (SYMBOLS.length > 16) throw new IllegalStateException("Mehr als 16 Symbole");
+        tape = new int[] { pack(initial.symbol, initial.punch) };
+        firstNumber = initial.n;
+        length = 1;
+    }
 
-   public int maxSize()
-   {
-      return maxLength;
-   }
+    private static int pack(Symbol symbol, int punch) {
+        if (punch < 0 || punch > MAX_PUNCH) throw new ArithmeticException("Trefferzähler übergelaufen");
+        return (punch << 4) | symbol.ordinal();
+    }
 
-   public int size()
-   {
-      return lengthWithDecrement;
-   }
+    private static Symbol symbol(int value) { return SYMBOLS[value & 15]; }
 
-   public int count(Symbol symbol) // JUnit
-   {
-      Cell pointer = stop;
-      int result = 0;
-      do
-      {
-         pointer = pointer.next;
-         if (symbol.equals(pointer.symbol))
-         { result++; }
-      } while (!(stop.equals(pointer.next)));
-      return result;
-   }
+    private void requireData() {
+        if (length == 0) throw new IllegalStateException("Band verbraucht. Freeze-Grenze erhöhen.");
+    }
 
-   public Symbol getLastValue() // JUnit
-   {
-      return last.symbol;
-   }
+    private int index(int offset) {
+        int tail = tape.length - head;
+        return offset < tail ? head + offset : offset - tail;
+    }
 
-   public Symbol getFirstValue()
-   {
-      return stop.next.symbol;
-   }
+    public int maxSize() { return tape.length; }
+    public int size() { return length; }
+    public Symbol getFirstValue() { requireData(); return symbol(tape[head]); }
+    public int getFirstPunch() { requireData(); return tape[head] >>> 4; }
+    public Symbol getLastValue() { requireData(); return symbol(tape[index(length - 1)]); }
 
-   public int getFirstPunch()
-   {
-      return stop.next.punch;
-   }
+    public int count(Symbol target) {
+        int result = 0;
+        for (int i = 0; i < length; i++)
+            if (symbol(tape[index(i)]) == target) result++;
+        return result;
+    }
 
-   public void shiftS()
-   {
-      if (stop.equals(stop.next.next)) // 1 cell
-      {
-         stop.next.n++;
-         return;
-      }
+    // S: vorderste Zelle ans Ende versetzen, ohne das Band zu kopieren.
+    public void shiftS() {
+        requireData();
+        if (length < tape.length) tape[index(length)] = tape[head];
+        head = index(1);
+        firstNumber++;
+    }
 
-      addLast(pullFirst());
-   }
+    // S*: nach dem Einfrieren wird der vordere Platz verbraucht.
+    public void shiftSStar() {
+        requireData();
+        head = index(1);
+        length--;
+        firstNumber++;
+    }
 
-   public void shiftSStar()
-   {
-      if (stop.equals(stop.next.next)) // 1 cell
-      {
-         stop.next.n++;
-         return;
-      }
+    private static long base(int n) {
+        if (n < 2) throw new IllegalArgumentException("Basis muss mindestens 2 sein");
+        return n;
+    }
 
-      pullFirst();
-   }
+    public void expandX(int n) { expand(base(n)); }
+    public void expandX2(int n) { expand(base(n) * n); }
+    public void expandX3(int n) { expand(Math.multiplyExact(base(n) * n, n)); }
 
-   private void addLast(Cell oldFirst)
-   {
-      int oldLast = last.n;
-      oldLast++;
-      last.next = oldFirst;
-      last = oldFirst;
-      oldFirst.next = stop;
-      last.n = oldLast;
-   }
+    private void copyInto(int[] dest) {
+        int first = Math.min(length, tape.length - head);
+        System.arraycopy(tape, head, dest, 0, first);
+        System.arraycopy(tape, 0, dest, first, length - first);
+    }
 
-   private Cell pullFirst()
-   {
-      Cell cell = stop.next;
-      stop.next = stop.next.next;
-      cell.next = null;
-      this.lengthWithDecrement--;
+    private void expand(long copies) {
+        requireData();
+        int total = Math.toIntExact(Math.multiplyExact(copies, length));
+        int[] next = new int[total];
+        copyInto(next);
+        int filled = length;
+        while (filled < total) {
+            int amount = Math.min(filled, total - filled);
+            System.arraycopy(next, 0, next, filled, amount);
+            filled += amount;
+        }
+        tape = next;
+        length = total;
+        head = 0;
+    }
 
-//      System.out.println("lengthWithDecrement = " + lengthWithDecrement);
+    // F: Der erste aktive Platz ist n+1. Offset 0 bezeichnet genau diesen Platz.
+    public void filterF(int n) { mark(n - 1L, base(n), Symbol.M); }
+    public void filterF2(int n) {
+        long square = base(n) * n;
+        mark(square - n - 1, square, Symbol.S);
+    }
+    public void filterF3(int n) {
+        long square = base(n) * n;
+        if (square > (length + (long)n) / n) return;
+        long cube = square * n;
+        mark(cube - n - 1, cube, Symbol.H);
+    }
 
-      return cell;
-   }
+    private void mark(long offset, long stride, Symbol target) {
+        for (long i = offset; i < length; i += stride) {
+            int j = index((int)i);
+            tape[j] = pack(target, (tape[j] >>> 4) + 1);
+        }
+    }
 
-   public void expandX(int prime)
-   {
-      if (prime < 2)
-      {
-         throw new IllegalArgumentException(
-               "prime must be >= 2, but was " + prime);
-      }
-      copyOriginal(prime - 1);
-   }
+    public void addCell(Cell cell) {
+        if (length == 0) firstNumber = cell.n;
+        if (cell.n != firstNumber + length)
+            throw new IllegalArgumentException("Bandnummern müssen fortlaufend sein");
+        int value = pack(cell.symbol, cell.punch);
+        if (length == tape.length) {
+            int[] next = new int[Math.incrementExact(length)];
+            copyInto(next);
+            head = 0;
+            tape = next;
+        }
+        tape[index(length)] = value;
+        length++;
+    }
 
-   public void expandX2(int squareFree)
-   {
-      if (squareFree < 2)
-      {
-         throw new IllegalArgumentException(
-               "prime must be >= 2, but was " + squareFree);
-      }
-      long square = (long) squareFree * squareFree;
-      copyOriginal(square - 1);
-   }
-
-   public void expandX3(int stepN)
-   {
-      if (stepN < 2)
-      {
-         throw new IllegalArgumentException(
-               "prime must be >= 2, but was " + stepN);
-      }
-      int cubeStep = stepN * stepN * stepN;
-      copyOriginal(cubeStep - 1);
-   }
-
-   private void copyOriginal(long times)
-   {
-      Cell first = stop.next;
-
-      Cell originalNext = null;
-      Cell copyNext = null;
-      Cell oldCopyNext = null;
-      long addSize = maxLength * times;
-
-      for (int i = 0; i < times; i++)
-      {
-         originalNext = first;
-         copyNext = first.copy();
-         copyNext.n += maxLength * (i + 1);
-         oldCopyNext = copyNext;
-
-         for (int j = 0; j < maxLength; j++)
-         {
-            last.next = oldCopyNext;
-            last = oldCopyNext;
-            originalNext = originalNext.next;
-            copyNext = originalNext.copy();
-            copyNext.n += maxLength * (i + 1);
-            oldCopyNext.next = copyNext;
-            oldCopyNext = copyNext;
-         }
-      }
-      last.next = stop;
-      maxLength += addSize;
-      lengthWithDecrement += addSize;
-   }
-
-   public void filterF(int prime)
-   {
-      if (prime < 2)
-      {
-         throw new IllegalArgumentException(
-               "prime must be >= 2, but was " + prime);
-      }
-
-      Cell pointer = stop;
-
-      do
-      {
-         pointer = pointer.strideP(prime, pointer);
-      } while (!(stop.equals(pointer)));
-   }
-
-   public void filterF2(int squareFree)
-   {
-      if (squareFree < 2)
-      {
-         throw new IllegalArgumentException(
-               "squareFree must be >= 2, but was " + squareFree);
-      }
-
-      Cell pointer = stop;
-      pointer.strideP2(squareFree, pointer, maxLength);
-   }
-
-   public void filterF3(int n)
-   {
-      if (n < 2)
-      {
-         throw new IllegalArgumentException("cubeN must be >= 2, but was " + n);
-      }
-
-      Cell pointer = stop;
-      pointer.strideP3(n, pointer, maxLength);
-   }
-
-   @Override
-   public String toString()
-   {
-      StringJoiner joiner = new StringJoiner("|");
-      Cell pointer = stop;
-      do
-      {
-         pointer = pointer.next;
-         joiner.add(pointer.toString());
-      } while (!(stop.equals(pointer.next)));
-
-      return "Tape [" + joiner + "]";
-   }
-
-   public void addCell(Cell cell)
-   {
-      last.next = cell;
-      last = cell;
-      cell.next = stop;
-   }
+    @Override public String toString() {
+        StringJoiner result = new StringJoiner("|", "Tape [", "]");
+        for (int i = 0; i < length; i++)
+            result.add(symbol(tape[index(i)]).name() + (firstNumber + i));
+        return result.toString();
+    }
 }
